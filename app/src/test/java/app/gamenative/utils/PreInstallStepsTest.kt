@@ -184,4 +184,89 @@ class PreInstallStepsTest {
         )
     }
 
+    // Regression guard for scratch/reports/storage-mapping-report.md: when two appIds share one
+    // install volume (shared external game dir) each prefix has its own stamp, so a marker left
+    // behind in the shared gameDir must be treated as stale for a NEW prefix and the step must
+    // re-run - it must NOT be skipped as already done just because the marker file is present.
+    @Test
+    fun getPreInstallCommands_freshPrefix_reinstallsDespiteSurvivingSharedMarker() {
+        val tmp = createTempDirectory(prefix = "preinstall-steps-fresh").toFile()
+        try {
+            val gameDir = tmp.resolve("gameDir").apply { mkdirs() }
+            val rootDir = tmp.resolve("prefixRoot").apply { mkdirs() }
+            // A brand-new Wine prefix: the stamp home (.wine) exists but no stamp file yet.
+            val wineDir = File(rootDir, ".wine").apply { mkdirs() }
+
+            val container = Container("gog-1")
+            container.setRootDir(rootDir)
+            container.setDrives("A:${gameDir.absolutePath}")
+
+            val testMarker = Marker.UBISOFT_CONNECT_INSTALLED
+            val markerFile = File(gameDir, testMarker.fileName)
+            val stampFile = File(wineDir, ".gamenative_preinstall_done")
+
+            // A marker a previous prefix already left in the shared game dir (marker only, no stamp).
+            MarkerUtils.addMarker(gameDir.absolutePath, testMarker)
+            assertTrue(markerFile.exists())
+            assertFalse(stampFile.exists())
+
+            // A step that applies only while its marker is absent and self-marks when it runs,
+            // mirroring the "nothing to install" steps. This isolates the framework's
+            // stamp/reset behaviour from the real installers' file detection.
+            val step = object : PreInstallStep {
+                override val marker: Marker = testMarker
+                override fun appliesTo(
+                    container: Container,
+                    gameSource: GameSource,
+                    gameDirPath: String,
+                ): Boolean = !MarkerUtils.hasMarker(gameDirPath, marker)
+                override fun buildCommand(
+                    container: Container,
+                    appId: String,
+                    gameSource: GameSource,
+                    gameDir: File,
+                    gameDirPath: String,
+                ): String? {
+                    MarkerUtils.addMarker(gameDirPath, marker)
+                    return "echo reinstalled"
+                }
+            }
+            PreInstallSteps.setStepsProviderForTests { listOf(step) }
+
+            // Fresh prefix (no stamp) + surviving marker: the framework resets the marker and
+            // re-runs the step rather than skipping it as already done.
+            val commands = PreInstallSteps.getPreInstallCommands(
+                container = container,
+                appId = "123",
+                gameSource = GameSource.GOG,
+                screenInfo = "1280x720",
+                containerVariantChanged = false,
+            )
+            assertEquals(1, commands.size)
+            assertEquals(testMarker, commands.first().marker)
+            // The step re-marked itself; the framework has not stamped yet because a command ran.
+            assertTrue(markerFile.exists())
+            assertFalse(stampFile.exists())
+
+            // The guest session finishes; the caller marks the step done and the framework stamps
+            // this prefix. The shared marker is now fresh for a prefix that has a stamp.
+            PreInstallSteps.markStepDone(container, testMarker)
+            assertTrue(markerFile.exists())
+            assertTrue(stampFile.exists())
+
+            // Same launch is now quiet: stamp present + marker present + step no longer applies.
+            assertTrue(
+                PreInstallSteps.getPreInstallCommands(
+                    container = container,
+                    appId = "123",
+                    gameSource = GameSource.GOG,
+                    screenInfo = "1280x720",
+                    containerVariantChanged = false,
+                ).isEmpty(),
+            )
+            assertFalse(PreInstallSteps.hasPendingSteps(container, "123", GameSource.GOG, containerVariantChanged = false))
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
 }
