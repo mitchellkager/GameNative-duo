@@ -6,6 +6,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import app.gamenative.PrefManager
 import app.gamenative.PluviaApp
@@ -30,6 +33,56 @@ object CompanionController {
     private var appContext: Context? = null
     private var displayManager: DisplayManager? = null
     private var presentation: CompanionPresentation? = null
+
+    /**
+     * T4: composable XServerScreen provides to render the in-game back menu (the
+     * QuickMenu) on the companion surface in menu flow; null keeps the T1/T2/T3 panel
+     * bar. Written by XServerScreen, observed by the companion's ComposeView — a
+     * snapshot state so the two separate compositions stay in sync.
+     */
+    private val _menuContent = mutableStateOf<(@Composable () -> Unit)?>(null)
+    val menuContentState: State<(@Composable () -> Unit)?>
+        get() = _menuContent
+
+    var menuContent: (@Composable () -> Unit)?
+        get() = _menuContent.value
+        set(value) {
+            _menuContent.value = value
+        }
+
+    /** T4: the menu's dismiss handler (the same one the main display uses), exposed so the
+     * companion's close control can reset `showQuickMenu` and resume the game. */
+    private val _menuDismiss = mutableStateOf<(() -> Unit)?>(null)
+    val menuDismissState: State<(() -> Unit)?>
+        get() = _menuDismiss
+
+    var menuDismiss: (() -> Unit)?
+        get() = _menuDismiss.value
+        set(value) {
+            _menuDismiss.value = value
+        }
+
+    /** T4: whether the in-game menu is currently open (mirrors `ui.showQuickMenu`); drives
+     * the visibility of the companion's close control. */
+    private val _menuVisible = mutableStateOf(false)
+    val menuVisibleState: State<Boolean>
+        get() = _menuVisible
+
+    var menuVisible: Boolean
+        get() = _menuVisible.value
+        set(value) {
+            _menuVisible.value = value
+        }
+
+    /**
+     * T4: true while the companion surface is hosting the back menu (menu flow), so
+     * XServerScreen can hide its own QuickMenu on the main display. Derived from whether
+     * the presentation is actually shown AND menu flow is the active mode, so it is only
+     * true when the menu really has a home on the bottom screen.
+     */
+    private val _menuHosting = mutableStateOf(false)
+    val menuHostingState: State<Boolean>
+        get() = _menuHosting
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -67,6 +120,9 @@ object CompanionController {
         if (!active) return
         active = false
         appContext = null
+        _menuContent.value = null
+        _menuDismiss.value = null
+        _menuVisible.value = false
         dismiss()
         displayManager?.let { dm -> runCatching { dm.unregisterDisplayListener(displayListener) } }
         displayManager = null
@@ -91,8 +147,12 @@ object CompanionController {
                 it.show()
                 presentation = it
             }
+            _menuHosting.value = !PrefManager.companionPanelFlowEnabled
             Timber.i("$TAG: shown on display ${target.displayId}")
-        }.onFailure { Timber.w(it, "$TAG: failed to show companion presentation") }
+        }.onFailure {
+            _menuHosting.value = false
+            Timber.w(it, "$TAG: failed to show companion presentation")
+        }
     }
 
     private fun dismiss() {
@@ -100,6 +160,9 @@ object CompanionController {
             runCatching { it.dismiss() }
         }
         presentation = null
+        _menuHosting.value = false
+        _menuDismiss.value = null
+        _menuVisible.value = false
     }
 
     /**

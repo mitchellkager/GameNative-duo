@@ -3347,6 +3347,14 @@ fun XServerScreen(
             )
         }
 
+        // T4: the in-game back menu can be hosted on the companion (bottom) screen in
+        // menu flow. When it is, the companion renders it (see CompanionScreen) and the
+        // main display shows the game uncluttered. `quickMenuContent` is the single
+        // definition, shared by both surfaces, so the menu's state, actions and tab flow
+        // are identical wherever it is drawn.
+        val companionMenuHost by CompanionController.menuHostingState
+        val menuOpen = ui.showQuickMenu
+        val quickMenuContent: @Composable () -> Unit = {
         QuickMenu(
             isVisible = ui.showQuickMenu,
             onDismiss = dismissOverlayMenu,
@@ -3433,6 +3441,18 @@ fun XServerScreen(
                 }
             },
         )
+        }
+        // Publish the shared menu (content, dismiss, open state) to the companion surface.
+        // SideEffect re-runs on every recomposition, so the companion always sees the
+        // latest open state and the current dismiss lambda.
+        SideEffect {
+            CompanionController.menuContent = quickMenuContent
+            CompanionController.menuDismiss = dismissOverlayMenu
+            CompanionController.menuVisible = menuOpen
+        }
+        if (!companionMenuHost) {
+            quickMenuContent()
+        }
 
         if (ui.showQuickMenu && PrefManager.showControllerDebugMenu) {
             ControllerSlotStatusOverlay(

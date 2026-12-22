@@ -13,8 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -27,10 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.sp
+import app.gamenative.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,12 +90,81 @@ internal val CompanionColorScheme = darkColorScheme().copy(
 private enum class CompanionPanel { System, Touchpad, Data }
 
 /**
- * Companion root layout: the panel bar (System · Touchpad · Data) with the
+ * T4: the companion surface branches between the two flows.
+ *
+ * Menu flow (the default) — while the in-game QuickMenu is open, the bottom screen hosts
+ * that very menu (the same [CompanionController.menuContent] the main display would show),
+ * with a close control (X) in the top-left; when it is closed the surface is simply dark.
+ * Every menu action is identical to the main-display version because both surfaces draw
+ * the one shared composable.
+ *
+ * Panel flow — the T1/T2/T3 panel bar ([PanelFlowContent]): System / Touchpad live, Data a
+ * placeholder.
+ *
+ * The branch reads [CompanionController.menuHostingState] (snapshot state), which
+ * [CompanionController] sets from `companionPanelFlowEnabled` when the presentation shows,
+ * so the two surfaces stay in sync without re-reading the DataStore pref here.
+ */
+@Composable
+fun CompanionRoot(sessionTitle: String = "Session") {
+    val menuHosting by CompanionController.menuHostingState
+    if (menuHosting) {
+        MenuFlowContent()
+    } else {
+        PanelFlowContent(sessionTitle)
+    }
+}
+
+/**
+ * T4 menu flow: the in-game QuickMenu on the companion surface, with a close (X) control.
+ *
+ * When the menu is open, [CompanionController.menuContent] — the single `QuickMenu` the
+ * main display defines — is drawn here, so its state, actions and tab flow are identical
+ * to the main-display version. The close control invokes [CompanionController.menuDismiss]
+ * (the same `dismissOverlayMenu` the main display uses), which sets `showQuickMenu = false`,
+ * resumes the game and leaves this surface dark.
+ */
+@Composable
+private fun MenuFlowContent() {
+    val menuContent by CompanionController.menuContentState
+    val menuDismiss by CompanionController.menuDismissState
+    val menuOpen by CompanionController.menuVisibleState
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Local copy: `menuContent` is a delegated property, so the compiler can't smart-cast
+        // it to non-null inside the `if` — bind it to a plain val first.
+        val content = menuContent
+        if (menuOpen && content != null) {
+            // The in-game QuickMenu (own scrim + panel), shared with the main display.
+            content()
+
+            // Close (X): top-LEFT of the bottom-screen flow (DroidDeck-style). Closes the flow:
+            // the surface goes dark and the game stays in the foreground, still running.
+            IconButton(
+                onClick = { menuDismiss?.invoke() },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .size(44.dp)
+                    .background(Color(0x88000000), RoundedCornerShape(50)),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.close),
+                    tint = CompanionColorScheme.onBackground,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * T1/T2/T3 panel flow: the panel bar (System · Touchpad · Data) with the
  * active panel below. System (T2) and Touchpad (T3) are live; Data (T4)
  * renders as a placeholder until its task lands.
  */
 @Composable
-fun CompanionRoot(sessionTitle: String = "Session") {
+private fun PanelFlowContent(sessionTitle: String) {
     val panel = remember { mutableStateOf(CompanionPanel.System) }
     val clock = remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
