@@ -692,6 +692,26 @@ object PrefManager {
             setPref(PERFORMANCE_HUD_Y_FRACTION, value.coerceIn(-1f, 1f))
         }
 
+    // On by default: on the Legion Duo the companion surface opens on the bottom screen
+    // as soon as a session starts (docs/duo-companion-plan.md).
+    private val COMPANION_ENABLED = booleanPreferencesKey("companion_enabled")
+    var companionEnabled: Boolean
+        get() = getPref(COMPANION_ENABLED, true)
+        set(value) {
+            setPref(COMPANION_ENABLED, value)
+        }
+
+    // Duo companion menu flow (docs/duo-companion-plan.md, T4): when ON the companion
+    // surface keeps the T1/T2/T3 panel bar (System / Touchpad / Data); when OFF (the
+    // default) the in-game back button hosts the in-game QuickMenu on the bottom screen
+    // instead, so the panels stay reachable but are not the default companion content.
+    private val COMPANION_PANEL_FLOW_ENABLED = booleanPreferencesKey("companion_panel_flow_enabled")
+    var companionPanelFlowEnabled: Boolean
+        get() = getPref(COMPANION_PANEL_FLOW_ENABLED, false)
+        set(value) {
+            setPref(COMPANION_PANEL_FLOW_ENABLED, value)
+        }
+
     private val LAUNCH_REAL_STEAM = booleanPreferencesKey("launch_real_steam")
     var launchRealSteam: Boolean
         get() = getPref(LAUNCH_REAL_STEAM, false)

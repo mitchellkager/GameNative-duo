@@ -98,6 +98,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
+import app.gamenative.companion.CompanionController
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
 import app.gamenative.neuralscale.NeuralScaleNpu
@@ -626,6 +627,7 @@ fun XServerScreen(
     LaunchedEffect(appId) {
         isExiting.set(false)
         runCatching { windowActivity.start(context) }
+        CompanionController.sessionStarted(context, ContainerUtils.resolveGameName(appId))
         withContext(Dispatchers.IO) {
             runCatching { AppExitRecorder.markSessionStart(context, ContainerUtils.resolveGameName(appId)) }
             // Only a launch with a step on trial needs its container read here.
@@ -3229,6 +3231,7 @@ fun XServerScreen(
             // A view released without exit() (the activity-destroyed fallback, a restart) still ends
             // the session, so the panel listener goes with it; exit() calls this too, harmlessly.
             releasePanelRefreshListener()
+            CompanionController.sessionEnded()
 
             val releaseBinding = view.tag as? XServerViewReleaseBinding
             releaseBinding?.let { binding ->
@@ -3344,6 +3347,14 @@ fun XServerScreen(
             )
         }
 
+        // T4: the in-game back menu can be hosted on the companion (bottom) screen in
+        // menu flow. When it is, the companion renders it (see CompanionScreen) and the
+        // main display shows the game uncluttered. `quickMenuContent` is the single
+        // definition, shared by both surfaces, so the menu's state, actions and tab flow
+        // are identical wherever it is drawn.
+        val companionMenuHost by CompanionController.menuHostingState
+        val menuOpen = ui.showQuickMenu
+        val quickMenuContent: @Composable () -> Unit = {
         QuickMenu(
             isVisible = ui.showQuickMenu,
             onDismiss = dismissOverlayMenu,
@@ -3430,6 +3441,18 @@ fun XServerScreen(
                 }
             },
         )
+        }
+        // Publish the shared menu (content, dismiss, open state) to the companion surface.
+        // SideEffect re-runs on every recomposition, so the companion always sees the
+        // latest open state and the current dismiss lambda.
+        SideEffect {
+            CompanionController.menuContent = quickMenuContent
+            CompanionController.menuDismiss = dismissOverlayMenu
+            CompanionController.menuVisible = menuOpen
+        }
+        if (!companionMenuHost) {
+            quickMenuContent()
+        }
 
         if (ui.showQuickMenu && PrefManager.showControllerDebugMenu) {
             ControllerSlotStatusOverlay(
@@ -5833,6 +5856,7 @@ private fun exit(
 
     // The panel listener is session-wide, so both display types drop it here.
     releasePanelRefreshListener()
+    CompanionController.sessionEnded()
 
     GameNativeDrm.nativeStop()
     PluviaApp.shutdownEnvironment()
