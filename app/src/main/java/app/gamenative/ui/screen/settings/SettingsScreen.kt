@@ -4,10 +4,13 @@ import android.content.res.Configuration
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,14 +38,17 @@ import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +58,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,17 +71,46 @@ import androidx.compose.ui.unit.sp
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.enums.AppTheme
-import app.gamenative.ui.component.FocusOnOpen
+import app.gamenative.ui.component.ConfigTabFocus
+import app.gamenative.ui.component.ConfigTabFocusEffects
+import app.gamenative.ui.component.configTabContentFocus
+import app.gamenative.ui.component.configTabFocus
 import app.gamenative.ui.component.focusOnNavigationKey
 import app.gamenative.ui.component.barBlurSource
 import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.component.rememberBarBlurState
+import app.gamenative.ui.component.tabBumpers
 import app.gamenative.ui.component.themedBar
 import app.gamenative.ui.component.themedHeaderOrNull
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.theme.ThemeBackdrop
 import app.gamenative.ui.theme.scaleAlpha
 import com.materialkolor.PaletteStyle
+
+/**
+ * The seven sections of the settings screen, in display order. Each section is its own submenu;
+ * the controller switches between them with the d-pad or the shoulder buttons.
+ */
+enum class SettingsTab(
+    val titleRes: Int,
+    val icon: ImageVector,
+) {
+    EMULATION(R.string.settings_emulation_title, Icons.Default.Gamepad),
+    GAME_NATIVE_ACCOUNT(R.string.gamenative_account_title, Icons.Default.AccountCircle),
+    ACCOUNTS(R.string.settings_accounts_title, Icons.Default.ManageAccounts),
+    PERFORMANCE(R.string.settings_performance_title, Icons.Default.Speed),
+    INTERFACE(R.string.settings_interface_title, Icons.Default.Palette),
+    INFO(R.string.settings_info_title, Icons.Default.Info),
+    DEBUG(R.string.settings_debug_title, Icons.Default.BugReport);
+
+    @Composable
+    fun tint(): Color = when (this) {
+        EMULATION, ACCOUNTS -> PluviaTheme.colors.accentCyan
+        GAME_NATIVE_ACCOUNT, INTERFACE -> PluviaTheme.colors.accentPurple
+        PERFORMANCE, DEBUG -> PluviaTheme.colors.accentWarning
+        INFO -> PluviaTheme.colors.accentSuccess
+    }
+}
 
 @Composable
 fun SettingsScreen(
@@ -91,6 +129,7 @@ fun SettingsScreen(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsScreenContent(
     appTheme: AppTheme,
@@ -99,32 +138,38 @@ private fun SettingsScreenContent(
     onPaletteStyle: (PaletteStyle) -> Unit,
     onBack: () -> Unit,
 ) {
-    val scrollState = rememberScrollState()
     val hasBackdrop = PluviaTheme.hasBackdrop
-    val rowsFocus = remember { FocusRequester() }
+    val selectedTabState = rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by selectedTabState
+    val section = SettingsTab.entries[selectedTab]
+    val tabFocus = remember { ConfigTabFocus() }
     val backFocus = remember { FocusRequester() }
-    FocusOnOpen(rowsFocus, fallback = backFocus)
+    ConfigTabFocusEffects(tabFocus, selectedTabState, fallback = backFocus)
     val barBlur = if (hasBackdrop) rememberBarBlurState(footer = false) else null
+
+    // per-section scroll positions survive tab switches
+    val emulationScroll = rememberScrollState()
+    val gameNativeScroll = rememberScrollState()
+    val accountsScroll = rememberScrollState()
+    val performanceScroll = rememberScrollState()
+    val interfaceScroll = rememberScrollState()
+    val infoScroll = rememberScrollState()
+    val debugScroll = rememberScrollState()
+    val scrollState = when (section) {
+        SettingsTab.EMULATION -> emulationScroll
+        SettingsTab.GAME_NATIVE_ACCOUNT -> gameNativeScroll
+        SettingsTab.ACCOUNTS -> accountsScroll
+        SettingsTab.PERFORMANCE -> performanceScroll
+        SettingsTab.INTERFACE -> interfaceScroll
+        SettingsTab.INFO -> infoScroll
+        SettingsTab.DEBUG -> debugScroll
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .focusOnNavigationKey(rowsFocus, fallback = backFocus)
-            .then(
-                if (hasBackdrop) {
-                    Modifier
-                } else {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                PluviaTheme.colors.surfacePanel,
-                                MaterialTheme.colorScheme.background,
-                                MaterialTheme.colorScheme.background,
-                            ),
-                        ),
-                    )
-                },
-            ),
+            .tabBumpers(selectedTabState, SettingsTab.entries.size)
+            .focusOnNavigationKey(tabFocus.selectedTab, fallback = backFocus),
     ) {
         ThemeBackdrop(modifier = Modifier.barBlurSource(barBlur))
         Column(
@@ -144,87 +189,160 @@ private fun SettingsScreenContent(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             )
 
-            // Scrollable content
+            SettingsTabRail(
+                selectedTab = section,
+                onTabSelected = { selectedTab = it.ordinal },
+                focus = tabFocus,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
+            // Scrollable content: the selected section only
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .focusRequester(rowsFocus)
+                    .configTabContentFocus(tabFocus)
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Emulation section
-                SettingsSection(
-                    title = stringResource(R.string.settings_emulation_title),
-                    icon = Icons.Default.Gamepad,
-                    iconTint = PluviaTheme.colors.accentCyan,
-                ) {
-                    SettingsGroupEmulation()
-                }
+                when (section) {
+                    SettingsTab.EMULATION ->
+                        SettingsSection {
+                            SettingsGroupEmulation()
+                        }
 
-                SettingsSection(
-                    title = stringResource(R.string.gamenative_account_title),
-                    icon = Icons.Default.AccountCircle,
-                    iconTint = PluviaTheme.colors.accentPurple,
-                ) {
-                    SettingsGroupGameNativeAccount()
-                }
+                    SettingsTab.GAME_NATIVE_ACCOUNT ->
+                        SettingsSection {
+                            SettingsGroupGameNativeAccount()
+                        }
 
-                // Game launcher accounts section
-                SettingsSection(
-                    title = stringResource(R.string.settings_accounts_title),
-                    icon = Icons.Default.ManageAccounts,
-                    iconTint = PluviaTheme.colors.accentCyan,
-                ) {
-                    SettingsGroupAccounts()
-                }
+                    SettingsTab.ACCOUNTS ->
+                        SettingsSection {
+                            SettingsGroupAccounts()
+                        }
 
-                // Performance section
-                SettingsSection(
-                    title = stringResource(R.string.settings_performance_title),
-                    icon = Icons.Default.Speed,
-                    iconTint = PluviaTheme.colors.accentWarning,
-                ) {
-                    SettingsGroupPerformance()
-                }
+                    SettingsTab.PERFORMANCE ->
+                        SettingsSection {
+                            SettingsGroupPerformance()
+                        }
 
-                // Interface section
-                SettingsSection(
-                    title = stringResource(R.string.settings_interface_title),
-                    icon = Icons.Default.Palette,
-                    iconTint = PluviaTheme.colors.accentPurple,
-                ) {
-                    SettingsGroupInterface(
-                        appTheme = appTheme,
-                        paletteStyle = paletteStyle,
-                        onAppTheme = onAppTheme,
-                        onPaletteStyle = onPaletteStyle,
-                    )
-                }
+                    SettingsTab.INTERFACE ->
+                        SettingsSection {
+                            SettingsGroupInterface(
+                                appTheme = appTheme,
+                                paletteStyle = paletteStyle,
+                                onAppTheme = onAppTheme,
+                                onPaletteStyle = onPaletteStyle,
+                            )
+                        }
 
-                // Info section
-                SettingsSection(
-                    title = stringResource(R.string.settings_info_title),
-                    icon = Icons.Default.Info,
-                    iconTint = PluviaTheme.colors.accentSuccess,
-                ) {
-                    SettingsGroupInfo()
-                }
+                    SettingsTab.INFO ->
+                        SettingsSection {
+                            SettingsGroupInfo()
+                        }
 
-                // Debug section
-                SettingsSection(
-                    title = stringResource(R.string.settings_debug_title),
-                    icon = Icons.Default.BugReport,
-                    iconTint = PluviaTheme.colors.accentWarning,
-                ) {
-                    SettingsGroupDebug()
+                    SettingsTab.DEBUG ->
+                        SettingsSection {
+                            SettingsGroupDebug()
+                        }
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))
             }
         }
+    }
+}
+
+/**
+ * The section selector strip. The chips are the submenu tabs: the d-pad moves between them, up/down
+ * enters the selected section, and the shoulder buttons cycle them; see [ConfigTabFocus].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SettingsTabRail(
+    selectedTab: SettingsTab,
+    onTabSelected: (SettingsTab) -> Unit,
+    focus: ConfigTabFocus,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PluviaTheme.colors
+    val scrollState = rememberScrollState()
+    // Measured width of each chip (px). Starts are derived from these: chip i sits at the sum of
+    // (width + 12 dp gap) over every preceding chip, since the strip is laid out left-to-right from x=0.
+    val chipWidths = remember { Array(SettingsTab.entries.size) { 0 } }
+    val gapPx = with(LocalDensity.current) { 12.dp.toPx() }.toInt()
+
+    // When the selection changes (tap or d-pad/shoulder button), slide the highlighted chip
+    // into view so it is never scrolled off-screen.
+    LaunchedEffect(selectedTab) {
+        val width = scrollState.maxValue - scrollState.value
+        if (width <= 0) return@LaunchedEffect
+        var start = 0
+        for (j in 0 until selectedTab.ordinal) start += chipWidths[j] + gapPx
+        if (start < 0) return@LaunchedEffect
+        val target = (start - width / 2).coerceIn(0, scrollState.maxValue)
+        if ((target - scrollState.value).toInt() != 0) {
+            scrollState.animateScrollTo(target, tween(durationMillis = 180))
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsTab.entries.forEach { tab ->
+            val selected = tab == selectedTab
+            val tint = tab.tint()
+            val interactionSource = remember { MutableInteractionSource() }
+            val isFocused by interactionSource.collectIsFocusedAsState()
+            Row(
+                modifier = Modifier
+                    .configTabFocus(selected, focus)
+                    .selectable(
+                        selected = isFocused,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onTabSelected(tab) },
+                    )
+                    .focusRing(interactionSource, RoundedCornerShape(14.dp), width = 2.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) tint.copy(alpha = 0.16f) else colors.surfaceElevated)
+                    .border(
+                        width = if (selected) 1.5.dp else 0.dp,
+                        color = if (selected) tint.copy(alpha = 0.7f) else colors.borderDefault.copy(alpha = 0.3f),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .onSizeChanged { size -> chipWidths[tab.ordinal] = size.width },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(tab.titleRes),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) tint else colors.textMuted,
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.settings_sections_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted.copy(alpha = 0.7f),
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
 
@@ -347,9 +465,6 @@ private fun BackButton(
 
 @Composable
 private fun SettingsSection(
-    title: String,
-    icon: ImageVector,
-    iconTint: Color,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -359,49 +474,7 @@ private fun SettingsSection(
         color = PluviaTheme.colors.surfaceElevated,
         tonalElevation = 0.dp,
     ) {
-        Column(
-            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-        ) {
-            // Section header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Icon with glow background
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(iconTint.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                Text(
-                    text = PluviaTheme.headingText(title),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = PluviaTheme.headingWeight(FontWeight.SemiBold),
-                        letterSpacing = 0.3.sp,
-                    ),
-                    color = PluviaTheme.headingColor(Color.White),
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                color = PluviaTheme.colors.borderDefault.copy(alpha = 0.2f),
-            )
-
-            // Section content
+        Box(modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
             content()
         }
     }
