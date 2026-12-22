@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import android.os.storage.StorageManager
 import app.gamenative.ui.component.ThemedSlider
 import java.io.File
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -258,7 +256,7 @@ fun SettingsGroupInterface(
         }
     }
 
-    SettingsGroup(modifier = Modifier.background(Color.Transparent)) {
+    SettingsGroup() {
         SettingsSwitch(
             colors = settingsTileColorsAlt(),
             title = { Text(text = stringResource(R.string.settings_achievement_show_notification)) },
@@ -620,10 +618,7 @@ fun SettingsGroupInterface(
     }
 
     // Custom Game Settings
-    SettingsGroup(
-        modifier = Modifier.background(Color.Transparent),
-        title = { Text(text = stringResource(R.string.settings_interface_custom_games)) },
-    ) {
+    SettingsGroup() {
         var importCustomGameAsSteamGame by rememberSaveable { mutableStateOf(PrefManager.importCustomGameAsSteamGame) }
         SettingsSwitch(
             colors = settingsTileColorsAlt(),
@@ -641,10 +636,7 @@ fun SettingsGroupInterface(
     // to avoid duplication.
 
     // Downloads settings
-    SettingsGroup(
-        modifier = Modifier.background(Color.Transparent),
-        title = { Text(text = stringResource(R.string.settings_downloads_title)) },
-    ) {
+    SettingsGroup() {
         var wifiOnlyDownload by rememberSaveable { mutableStateOf(PrefManager.downloadOnWifiOnly) }
         SettingsSwitch(
             colors = settingsTileColorsAlt(),
@@ -772,10 +764,7 @@ fun SettingsGroupInterface(
         )
     }
 
-    SettingsGroup(
-        modifier = Modifier.background(Color.Transparent),
-        title = { Text(text = stringResource(R.string.settings_group_cloud_saves)) },
-    ) {
+    SettingsGroup() {
         val saveBackupValues = remember { listOf(0, 1, 3, 5, 10) }
         val saveBackupLabels = saveBackupValues.map {
             if (it == 0) stringResource(R.string.settings_save_backups_off) else it.toString()

@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -196,17 +195,16 @@ private fun SettingsScreenContent(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
 
-            // Scrollable content: the selected section only
+            // Scrollable content: the selected section only. Layout mirrors the
+            // per-game settings dialog: rows sit directly on the background with
+            // no card surface and no extra inter-group spacing.
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .configTabContentFocus(tabFocus)
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
-
                 when (section) {
                     SettingsTab.EMULATION ->
                         SettingsSection {
@@ -249,7 +247,7 @@ private fun SettingsScreenContent(
                         }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -468,15 +466,12 @@ private fun SettingsSection(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = PluviaTheme.colors.surfaceElevated,
-        tonalElevation = 0.dp,
-    ) {
-        Box(modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
-            content()
-        }
+    // Plain container, not a card: the section content is laid out exactly like
+    // the per-game settings dialog (rows directly on the background). A Column
+    // is required rather than a Box because group functions may emit several
+    // sibling settings groups that must stack vertically.
+    Column(modifier = modifier.fillMaxWidth()) {
+        content()
     }
 }
 
