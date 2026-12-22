@@ -691,6 +691,15 @@ object PrefManager {
             setPref(PERFORMANCE_HUD_Y_FRACTION, value.coerceIn(-1f, 1f))
         }
 
+    // On by default: on the Legion Duo the companion surface opens on the bottom screen
+    // as soon as a session starts (docs/duo-companion-plan.md).
+    private val COMPANION_ENABLED = booleanPreferencesKey("companion_enabled")
+    var companionEnabled: Boolean
+        get() = getPref(COMPANION_ENABLED, true)
+        set(value) {
+            setPref(COMPANION_ENABLED, value)
+        }
+
     private val LAUNCH_REAL_STEAM = booleanPreferencesKey("launch_real_steam")
     var launchRealSteam: Boolean
         get() = getPref(LAUNCH_REAL_STEAM, false)

@@ -98,6 +98,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
+import app.gamenative.companion.CompanionController
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
 import app.gamenative.neuralscale.NeuralScaleNpu
@@ -626,6 +627,7 @@ fun XServerScreen(
     LaunchedEffect(appId) {
         isExiting.set(false)
         runCatching { windowActivity.start(context) }
+        CompanionController.sessionStarted(context, ContainerUtils.resolveGameName(appId))
         withContext(Dispatchers.IO) {
             runCatching { AppExitRecorder.markSessionStart(context, ContainerUtils.resolveGameName(appId)) }
             // Only a launch with a step on trial needs its container read here.
@@ -3229,6 +3231,7 @@ fun XServerScreen(
             // A view released without exit() (the activity-destroyed fallback, a restart) still ends
             // the session, so the panel listener goes with it; exit() calls this too, harmlessly.
             releasePanelRefreshListener()
+            CompanionController.sessionEnded()
 
             val releaseBinding = view.tag as? XServerViewReleaseBinding
             releaseBinding?.let { binding ->
@@ -5833,6 +5836,7 @@ private fun exit(
 
     // The panel listener is session-wide, so both display types drop it here.
     releasePanelRefreshListener()
+    CompanionController.sessionEnded()
 
     GameNativeDrm.nativeStop()
     PluviaApp.shutdownEnvironment()
