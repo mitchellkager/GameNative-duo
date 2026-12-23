@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.LifecycleOwner
 import app.gamenative.R
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,7 +50,10 @@ import kotlinx.coroutines.delay
  * re-creatable). [ComposeView] is final, so this wraps one in a plain [FrameLayout] and exposes the
  * live session title via [title].
  */
-class CompanionComposeView(context: Context) : FrameLayout(context) {
+class CompanionComposeView(
+    context: Context,
+    lifecycleOwner: LifecycleOwner,
+) : FrameLayout(context) {
     private val titleState = mutableStateOf("Session")
 
     var title: String = "Session"
@@ -59,7 +63,15 @@ class CompanionComposeView(context: Context) : FrameLayout(context) {
         }
 
     init {
-        val composeView = ComposeView(context)
+        val composeView = ComposeView(context).apply {
+            // Compose finds its lifecycle owner by walking the view tree checking the
+            // `view_tree_lifecycle_owner` tag (the same tag id an activity's view tree
+            // gets via ViewTreeLifecycleOwner). A Presentation has no activity to do
+            // that, so set it directly. The id comes from the lifecycle-runtime AAR's
+            // own R (non-transitive R build, so it is not in app.gamenative.R).
+            // Without this the composition is never created: blank surface.
+            setTag(androidx.lifecycle.runtime.R.id.view_tree_lifecycle_owner, lifecycleOwner)
+        }
         composeView.setContent {
             MaterialTheme(colorScheme = CompanionColorScheme) {
                 Box(
