@@ -4,35 +4,66 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Display
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
-import app.gamenative.PrefManager
 import app.gamenative.PluviaApp
-import android.util.Log
+import app.gamenative.PrefManager
 import timber.log.Timber
 
 /**
- * Shows the companion surface on the device's second display while a session is running.
- * On the Lenovo Legion Duo that is the bottom screen; on other devices it is any
- * presentation display (e.g. an HDMI monitor).
+ * App-scoped companion window (docs/duo-companion-plan.md).
  *
- * Driven from XServerScreen: [sessionStarted] at launch, [sessionEnded] on exit/dispose.
- * Both are idempotent, main-thread only, and safe to call in either order.
+ * The Presentation is hosted at app scope, not session scope: it is shown while
+ * [app.gamenative.MainActivity] is in the foreground ([appForegrounded]) and dismissed when
+ * the app goes fully to the background ([appBackgrounded]) — the same tracking the rest of
+ * the app uses via [PluviaApp.isActivityInForeground]. A game session only switches the
+ * surface context — footer title and menu/panel flow — and ending a session switches it
+ * back to the home context, so the window is never torn down and re-created for a
+ * launch/exit transition.
+ *
+ * Home context: the title is "GAMENATIVE" and the panel bar (System / Touchpad / Data) is
+ * shown directly — the menu-flow dark surface only makes sense during a session.
+ *
+ * All entry points are idempotent (a second Presentation can never exist) and main-thread
+ * only: [appForegrounded]/[appBackgrounded] from the activity lifecycle, [sessionStarted]/
+ * [sessionEnded] from XServerScreen.
  */
 object CompanionController {
 
     private const val TAG = "Companion"
 
+    /** Panel-bar footer title while no session is active. */
+    private const val HOME_TITLE = "GAMENATIVE"
+
+    /** Companion window is alive (presentation shown or being shown), in either context. */
     @Volatile
     private var active = false
 
-    private var sessionTitle = "Session"
+    /** A game session owns the surface context (title + menu/panel flow). */
+    @Volatile
+    private var inSession = false
+
+    /** Mirrors MainActivity's foreground tracking; the companion follows it. */
+    @Volatile
+    private var appInForeground = false
+
+    private var surfaceTitle = "Session"
     private var appContext: Context? = null
     private var displayManager: DisplayManager? = null
+
+    /**
+     * Menu-flow mode for the current context: true while the in-game QuickMenu hosts the
+     * companion surface. Set per context — always false in the home context (the panel bar
+     * is shown directly, no waiting for a menu), `!companionPanelFlowEnabled` in a session.
+     * Applied on show and on any display-driven re-show.
+     */
+    private var menuFlow = false
+
     private var presentation: CompanionPresentation? = null
 
     /**
@@ -98,18 +129,85 @@ object CompanionController {
         }
     }
 
-    fun sessionStarted(context: Context, title: String) {
-        if (active) {
-            sessionTitle = title
-            presentation?.title = title
+    /**
+     * MainActivity.onResume: bring the companion up in the home context. No-op while a
+     * session owns the context or the window is already alive (idempotent — never two
+     * Presentations, even if onResume fires again).
+     */
+    fun appForegrounded(context: Context) {
+        appInForeground = true
+        if (inSession) return
+        if (active) return
+        surfaceTitle = HOME_TITLE
+        menuFlow = false
+        start(context)
+    }
+
+    /**
+     * MainActivity.onPause (app fully backgrounded): dismiss the companion. A running
+     * session keeps it up; [sessionEnded] or the next foreground decides what follows.
+     */
+    fun appBackgrounded() {
+        appInForeground = false
+        if (inSession) return
+        stop("appBackgrounded")
+    }
+
+    /**
+     * XServerScreen (game launch): switch the companion to the session context. If the
+     * home companion is already up, only the title and flow change — the live Presentation
+     * is kept, no teardown, so the transition is seamless.
+     */
+    fun sessionStarted(context: Context, gameName: String) {
+        inSession = true
+        val current = presentation
+        if (active && current != null && current.isShowing) {
+            // Seamless transition: swap context on the live window.
+            surfaceTitle = gameName
+            current.title = gameName
+            menuFlow = !PrefManager.companionPanelFlowEnabled
+            _menuHosting.value = menuFlow
             return
         }
+        if (active) return // window alive but not (yet) showing — never create a second
+        surfaceTitle = gameName
+        menuFlow = !PrefManager.companionPanelFlowEnabled
+        start(context)
+    }
+
+    /**
+     * XServerScreen (game exit): back to the home context while the app is still in the
+     * foreground — the companion stays up. Dismiss only when the app has gone to the
+     * background or no live companion exists (it was never shown, e.g. disabled).
+     */
+    fun sessionEnded() {
+        if (!inSession) return
+        inSession = false
+        val current = presentation
+        if (!active || current == null || !current.isShowing) {
+            stop("sessionEnded")
+            return
+        }
+        if (appInForeground) {
+            // Home context: keep the window, swap the surface.
+            surfaceTitle = HOME_TITLE
+            current.title = HOME_TITLE
+            menuFlow = false
+            _menuHosting.value = false
+            _menuContent.value = null
+            _menuDismiss.value = null
+            _menuVisible.value = false
+        } else {
+            stop("sessionEnded")
+        }
+    }
+
+    private fun start(context: Context) {
         if (!PrefManager.companionEnabled) {
             Timber.i("$TAG: disabled in settings, skipping")
             return
         }
         active = true
-        sessionTitle = title
         appContext = context.applicationContext
         val dm = ContextCompat.getSystemService(context, DisplayManager::class.java) ?: return
         displayManager = dm
@@ -117,16 +215,18 @@ object CompanionController {
         updatePresentation()
     }
 
-    fun sessionEnded() {
+    private fun stop(reason: String) {
         if (!active) return
         active = false
         appContext = null
         _menuContent.value = null
         _menuDismiss.value = null
         _menuVisible.value = false
+        _menuHosting.value = false
         dismiss()
         displayManager?.let { dm -> runCatching { dm.unregisterDisplayListener(displayListener) } }
         displayManager = null
+        Log.d(TAG, "stopped ($reason)")
     }
 
     private fun updatePresentation() {
@@ -144,11 +244,11 @@ object CompanionController {
         dismiss()
         runCatching {
             CompanionPresentation(context, target).also {
-                it.title = sessionTitle
+                it.title = surfaceTitle
                 it.show()
                 presentation = it
             }
-            _menuHosting.value = !PrefManager.companionPanelFlowEnabled
+            _menuHosting.value = menuFlow
             Timber.i("$TAG: shown on display ${target.displayId}")
         }.onFailure { t ->
             _menuHosting.value = false

@@ -567,6 +567,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         PowerManager.resume()
         PluviaApp.isActivityInForeground = true
+        // App-scope companion (docs/duo-companion-plan.md): up while the app is in the
+        // foreground — home context on the home page, session context once a game runs.
+        app.gamenative.companion.CompanionController.appForegrounded(this)
 
         lifecycleScope.launch { app.gamenative.launch.LaunchReadiness.refresh() }
         // Re-apply immersive mode to ensure fullscreen persists
@@ -633,6 +636,8 @@ class MainActivity : ComponentActivity() {
         }
         PowerManager.pause()
         PluviaApp.isActivityInForeground = false
+        // App fully backgrounded: drop the companion (a running session keeps it up itself).
+        app.gamenative.companion.CompanionController.appBackgrounded()
         if (hasReadyGameLifecycleState("pause")) {
             when {
                 PluviaApp.isNeverSuspendMode() -> {
