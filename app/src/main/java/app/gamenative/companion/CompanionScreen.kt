@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistryOwner
 import app.gamenative.R
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -63,19 +65,21 @@ class CompanionComposeView(
         }
 
     init {
-        // Compose looks the owner up from `contentChild` — the innermost view under
-        // @android:id/content, which is THIS wrapper — and ViewTreeLifecycleOwner.get
-        // only walks UP from that view, so the tag must live here (the tag on the
-        // child ComposeView alone is never seen).
+        // Compose looks the owners up from `contentChild` — the innermost view under
+        // @android:id/content, which is THIS wrapper — and only walks UP from that view,
+        // so ALL the owner tags must live here (a tag on the child ComposeView alone
+        // is never seen). The ids come from each AAR's own R (non-transitive R build):
+        // lifecycle-runtime, savedstate, lifecycle-viewmodel.
         setTag(androidx.lifecycle.runtime.R.id.view_tree_lifecycle_owner, lifecycleOwner)
+        setTag(androidx.savedstate.R.id.view_tree_saved_state_registry_owner, lifecycleOwner as? SavedStateRegistryOwner)
+        setTag(androidx.lifecycle.viewmodel.R.id.view_tree_view_model_store_owner, lifecycleOwner as? ViewModelStoreOwner)
         val composeView = ComposeView(context).apply {
-            // Compose finds its lifecycle owner by walking the view tree checking the
-            // `view_tree_lifecycle_owner` tag (the same tag id an activity's view tree
-            // gets via ViewTreeLifecycleOwner). A Presentation has no activity to do
-            // that, so set it directly. The id comes from the lifecycle-runtime AAR's
-            // own R (non-transitive R build, so it is not in app.gamenative.R).
-            // Without this the composition is never created: blank surface.
+            // Same three tags on the ComposeView itself — ViewTree*Owner.get walks up
+            // from here too in some paths; harmless duplication keeps both views
+            // resolvable no matter which one Compose starts from.
             setTag(androidx.lifecycle.runtime.R.id.view_tree_lifecycle_owner, lifecycleOwner)
+            setTag(androidx.savedstate.R.id.view_tree_saved_state_registry_owner, lifecycleOwner as? SavedStateRegistryOwner)
+            setTag(androidx.lifecycle.viewmodel.R.id.view_tree_view_model_store_owner, lifecycleOwner as? ViewModelStoreOwner)
         }
         composeView.setContent {
             MaterialTheme(colorScheme = CompanionColorScheme) {

@@ -8,26 +8,44 @@ import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
 
 /**
  * Fullscreen, non-focusable Presentation for the companion surface.
  * NOT_FOCUSABLE | NOT_TOUCH_MODAL mirrors the game-swap presentation: the companion
  * never steals input from the session on the main display.
  *
- * Implements [LifecycleOwner] for the Compose content: Compose finds its lifecycle owner
- * by walking the view tree up from the [androidx.compose.ui.platform.ComposeView] checking
- * the `view_tree_lifecycle_owner` tag (written by [CompanionComposeView]). An
- * [android.app.Activity] gets that tag for free; a [Presentation] does not, so without
- * this the companion composition is never created (blank surface).
+ * Implements [LifecycleOwner], [SavedStateRegistryOwner] and [ViewModelStoreOwner] for
+ * the Compose content: Compose finds its owners by walking the view tree up from the
+ * [androidx.compose.ui.platform.ComposeView] checking the `view_tree_lifecycle_owner`,
+ * `view_tree_saved_state_registry_owner` and `view_tree_view_model_store_owner` tags
+ * (written by [CompanionComposeView]). An [android.app.Activity] gets those tags for
+ * free; a [Presentation] does not, so without them the composition is never created
+ * (blank surface) or crashes on attach (`ViewTreeSavedStateRegistryOwner` lookup).
  */
 class CompanionPresentation(
     context: Context,
     display: Display,
-) : Presentation(context, display), LifecycleOwner {
+) : Presentation(context, display),
+    LifecycleOwner,
+    SavedStateRegistryOwner,
+    ViewModelStoreOwner {
 
     private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val companionViewModelStore = ViewModelStore()
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
+
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    override val viewModelStore: ViewModelStore
+        get() = companionViewModelStore
 
     var title: String = "Session"
         set(value) {
@@ -51,10 +69,18 @@ class CompanionPresentation(
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
+        // No saved state on first show; restore before the registry is attached so the
+        // registry never observes a save before its attach.
+        savedStateRegistryController.performRestore(null)
         composeView = CompanionComposeView(context, this).also {
             it.title = title
             setContentView(it)
         }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        savedStateRegistryController.performAttach()
     }
 
     override fun onStop() {
@@ -68,13 +94,16 @@ class CompanionPresentation(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        // Final teardown for the (already detached) window: dispose the registry so the
+        // Final teardown for the (already detached) window: reset the saved-state
+        // registry (no state survives a window detach) and dispose the owners so the
         // presentation can never leak a RESUMED lifecycle into GC'd state.
+        savedStateRegistryController.performRestore(null)
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
             if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
             }
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         }
+        companionViewModelStore.clear()
     }
 }
