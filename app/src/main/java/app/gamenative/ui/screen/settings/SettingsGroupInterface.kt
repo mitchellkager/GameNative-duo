@@ -747,7 +747,11 @@ fun SettingsGroupInterface(
             ) + labels,
             value = installVolumeIndex,
             onItemSelected = { idx ->
-                val path = if (idx == 0) "" else StorageUtils.preferredInstallRoot(dirs[idx])
+                // Item 0 is the internal volume; external item at dropdown index idx
+                // maps to dirs[idx - 1] (items = [internal] + labels).
+                val path = (if (idx == 0) null else dirs.getOrNull(idx - 1))
+                    ?.let { StorageUtils.preferredInstallRoot(it) }
+                    .orEmpty()
                 selectedInstallVolume = path
                 InstallVolumes.persist(ctx, path.takeIf { it.isNotBlank() })
             },
