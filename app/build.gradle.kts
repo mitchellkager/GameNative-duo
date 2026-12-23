@@ -297,6 +297,9 @@ android {
             assets {
                 srcDirs("src/modern/assets", "src/main/assets")
             }
+            jniLibs {
+                srcDirs("src/modern/jniLibs")
+            }
         }
         getByName("modernXr") {
             assets {
