@@ -735,10 +735,10 @@ fun SettingsGroupInterface(
         // Match the stored path against the discovered dirs (a legacy value may be
         // the per-app files dir rather than the public root); fall back to internal.
         val installVolumeIndex = remember(dirs, selectedInstallVolume) {
-            if (selectedInstallVolume.isEmpty()) 0 else dirs.indexOfFirst { dir ->
+            if (selectedInstallVolume.isEmpty()) 0 else (dirs.indexOfFirst { dir ->
                     dir.absolutePath == selectedInstallVolume ||
                         StorageUtils.preferredInstallRoot(dir) == selectedInstallVolume
-                }.takeIf { it >= 0 } ?: 0
+                } + 1).takeIf { it >= 1 } ?: 0
         }
         SettingsListDropdown(
             title = { Text(text = stringResource(R.string.settings_interface_default_install_volume_title)) },
