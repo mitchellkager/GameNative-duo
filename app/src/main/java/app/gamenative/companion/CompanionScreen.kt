@@ -63,6 +63,11 @@ class CompanionComposeView(
         }
 
     init {
+        // Compose looks the owner up from `contentChild` — the innermost view under
+        // @android:id/content, which is THIS wrapper — and ViewTreeLifecycleOwner.get
+        // only walks UP from that view, so the tag must live here (the tag on the
+        // child ComposeView alone is never seen).
+        setTag(androidx.lifecycle.runtime.R.id.view_tree_lifecycle_owner, lifecycleOwner)
         val composeView = ComposeView(context).apply {
             // Compose finds its lifecycle owner by walking the view tree checking the
             // `view_tree_lifecycle_owner` tag (the same tag id an activity's view tree
