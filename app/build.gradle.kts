@@ -166,6 +166,14 @@ android {
             buildConfigField("String", "PRODUCT_SKU", "\"$productSku\"")
             manifestPlaceholders["screenOrientation"] = "landscape"
         }
+        create("beaker") {
+            dimension = "androidApi"
+            minSdk = 29
+            targetSdk = 36
+            ndk.abiFilters += listOf("arm64-v8a")
+            buildConfigField("boolean", "MODERN_ANDROID", "true")
+            applicationIdSuffix = ".beaker"
+        }
     }
 
     buildTypes {
@@ -279,6 +287,12 @@ android {
             }
         }
         getByName("modern") {
+            java.srcDir("src/nonXr/java")
+            assets {
+                srcDirs("src/modern/assets", "src/main/assets")
+            }
+        }
+        getByName("beaker") {
             java.srcDir("src/nonXr/java")
             assets {
                 srcDirs("src/modern/assets", "src/main/assets")

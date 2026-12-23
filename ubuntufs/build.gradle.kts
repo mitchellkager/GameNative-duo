@@ -22,6 +22,10 @@ android {
         create("modern") {
             dimension = "androidApi"
         }
+        create("beaker") {
+            dimension = "androidApi"
+            missingDimensionStrategy("androidApi", "modern")
+        }
         create("modernXr") {
             dimension = "androidApi"
         }
