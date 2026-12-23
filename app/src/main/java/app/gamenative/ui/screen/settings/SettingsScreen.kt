@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ManageAccounts
@@ -99,12 +100,13 @@ enum class SettingsTab(
     ACCOUNTS(R.string.settings_accounts_title, Icons.Default.ManageAccounts),
     PERFORMANCE(R.string.settings_performance_title, Icons.Default.Speed),
     INTERFACE(R.string.settings_interface_title, Icons.Default.Palette),
+    DOWNLOADS(R.string.settings_downloads_title, Icons.Default.Download),
     INFO(R.string.settings_info_title, Icons.Default.Info),
     DEBUG(R.string.settings_debug_title, Icons.Default.BugReport);
 
     @Composable
     fun tint(): Color = when (this) {
-        EMULATION, ACCOUNTS -> PluviaTheme.colors.accentCyan
+        EMULATION, ACCOUNTS, DOWNLOADS -> PluviaTheme.colors.accentCyan
         GAME_NATIVE_ACCOUNT, INTERFACE -> PluviaTheme.colors.accentPurple
         PERFORMANCE, DEBUG -> PluviaTheme.colors.accentWarning
         INFO -> PluviaTheme.colors.accentSuccess
@@ -152,6 +154,7 @@ private fun SettingsScreenContent(
     val accountsScroll = rememberScrollState()
     val performanceScroll = rememberScrollState()
     val interfaceScroll = rememberScrollState()
+    val downloadsScroll = rememberScrollState()
     val infoScroll = rememberScrollState()
     val debugScroll = rememberScrollState()
     val scrollState = when (section) {
@@ -160,6 +163,7 @@ private fun SettingsScreenContent(
         SettingsTab.ACCOUNTS -> accountsScroll
         SettingsTab.PERFORMANCE -> performanceScroll
         SettingsTab.INTERFACE -> interfaceScroll
+        SettingsTab.DOWNLOADS -> downloadsScroll
         SettingsTab.INFO -> infoScroll
         SettingsTab.DEBUG -> debugScroll
     }
@@ -234,6 +238,11 @@ private fun SettingsScreenContent(
                                 onAppTheme = onAppTheme,
                                 onPaletteStyle = onPaletteStyle,
                             )
+                        }
+
+                    SettingsTab.DOWNLOADS ->
+                        SettingsSection {
+                            SettingsGroupDownloadsStorage()
                         }
 
                     SettingsTab.INFO ->
