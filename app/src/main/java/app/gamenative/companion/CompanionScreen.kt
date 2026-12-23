@@ -37,6 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistryOwner
 import app.gamenative.R
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,7 +52,10 @@ import kotlinx.coroutines.delay
  * re-creatable). [ComposeView] is final, so this wraps one in a plain [FrameLayout] and exposes the
  * live session title via [title].
  */
-class CompanionComposeView(context: Context) : FrameLayout(context) {
+class CompanionComposeView(
+    context: Context,
+    lifecycleOwner: LifecycleOwner,
+) : FrameLayout(context) {
     private val titleState = mutableStateOf("Session")
 
     var title: String = "Session"
@@ -59,7 +65,22 @@ class CompanionComposeView(context: Context) : FrameLayout(context) {
         }
 
     init {
-        val composeView = ComposeView(context)
+        // Compose looks the owners up from `contentChild` — the innermost view under
+        // @android:id/content, which is THIS wrapper — and only walks UP from that view,
+        // so ALL the owner tags must live here (a tag on the child ComposeView alone
+        // is never seen). The ids come from each AAR's own R (non-transitive R build):
+        // lifecycle-runtime, savedstate, lifecycle-viewmodel.
+        setTag(androidx.lifecycle.runtime.R.id.view_tree_lifecycle_owner, lifecycleOwner)
+        setTag(androidx.savedstate.R.id.view_tree_saved_state_registry_owner, lifecycleOwner as? SavedStateRegistryOwner)
+        setTag(androidx.lifecycle.viewmodel.R.id.view_tree_view_model_store_owner, lifecycleOwner as? ViewModelStoreOwner)
+        val composeView = ComposeView(context).apply {
+            // Same three tags on the ComposeView itself — ViewTree*Owner.get walks up
+            // from here too in some paths; harmless duplication keeps both views
+            // resolvable no matter which one Compose starts from.
+            setTag(androidx.lifecycle.runtime.R.id.view_tree_lifecycle_owner, lifecycleOwner)
+            setTag(androidx.savedstate.R.id.view_tree_saved_state_registry_owner, lifecycleOwner as? SavedStateRegistryOwner)
+            setTag(androidx.lifecycle.viewmodel.R.id.view_tree_view_model_store_owner, lifecycleOwner as? ViewModelStoreOwner)
+        }
         composeView.setContent {
             MaterialTheme(colorScheme = CompanionColorScheme) {
                 Box(
