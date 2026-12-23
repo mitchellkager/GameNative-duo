@@ -64,23 +64,21 @@ class CompanionPresentation(
         // A Presentation has no activity-style pause/resume cycle, so advance the registry
         // straight to RESUME: the composition then starts as soon as the ComposeView
         // attaches (DisposeOnDetachedFromWindow), and dismiss() walks back down in onStop().
+        // Order matters: performRestore(null) MUST run while the lifecycle is still
+        // INITIALIZED — it internally calls performAttach(), which throws if the owner
+        // is already beyond INITIALIZED. Doing it after RESUME would throw here and
+        // silently kill show() upstream.
         if (lifecycleRegistry.currentState == Lifecycle.State.INITIALIZED) {
+            // No saved state on first show; restore (and attach) the registry first.
+            savedStateRegistryController.performRestore(null)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
-        // No saved state on first show; restore before the registry is attached so the
-        // registry never observes a save before its attach.
-        savedStateRegistryController.performRestore(null)
         composeView = CompanionComposeView(context, this).also {
             it.title = title
             setContentView(it)
         }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        savedStateRegistryController.performAttach()
     }
 
     override fun onStop() {
@@ -94,10 +92,10 @@ class CompanionPresentation(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        // Final teardown for the (already detached) window: reset the saved-state
-        // registry (no state survives a window detach) and dispose the owners so the
-        // presentation can never leak a RESUMED lifecycle into GC'd state.
-        savedStateRegistryController.performRestore(null)
+        // Final teardown for the (already detached) window: dispose the owners so the
+        // presentation can never leak a RESUMED lifecycle into GC'd state. No
+        // performRestore here — the registry was restored once in onCreate and a
+        // second restore throws.
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
             if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)

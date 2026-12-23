@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import app.gamenative.PrefManager
 import app.gamenative.PluviaApp
+import android.util.Log
 import timber.log.Timber
 
 /**
@@ -149,9 +150,12 @@ object CompanionController {
             }
             _menuHosting.value = !PrefManager.companionPanelFlowEnabled
             Timber.i("$TAG: shown on display ${target.displayId}")
-        }.onFailure {
+        }.onFailure { t ->
             _menuHosting.value = false
-            Timber.w(it, "$TAG: failed to show companion presentation")
+            Timber.w(t, "$TAG: failed to show companion presentation")
+            // Timber lines are not reliably visible in logcat on this device — mirror
+            // to Log.e so a swallowed show() can never be invisible again.
+            Log.e("CompanionController", "failed to show companion presentation", t)
         }
     }
 
