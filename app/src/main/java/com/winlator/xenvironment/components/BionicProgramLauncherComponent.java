@@ -702,6 +702,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             envVars.put("GNDRM_SCANOUT_LAYOUT", scanoutLayout(context));
 
         envVars.put("XKB_CONFIG_ROOT", gsDir + "/share/xkeyboard-config-2");
+        // Xwayland's xkb/ddx dirs are compiled to a build-host prefix; it re-roots them under this (set in xkbInit.c).
+        envVars.put("GN_GAMESCOPE_HOME", gsDir);
         envVars.put("GAMESCOPE_PNP_IDS_PATH", gsDir + "/share/hwdata/pnp.ids");
         envVars.put("__EGL_VENDOR_LIBRARY_DIRS", gsDir + "/share/glvnd/egl_vendor.d");
         envVars.put("WLR_XWAYLAND", gsDir + "/bin/Xwayland");
