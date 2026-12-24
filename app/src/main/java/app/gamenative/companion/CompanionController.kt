@@ -137,6 +137,19 @@ object CompanionController {
     val menuHostingState: State<Boolean>
         get() = _menuHosting
 
+    /**
+     * Settings hosting (home context): while the settings route is on the nav stack,
+     * PluviaMain publishes the shared settings composable here (see
+     * [publishSettingsContent]). The companion (bottom) display renders it instead of
+     * the main display; [settingsHostingState] says when that applies.
+     */
+    @Volatile
+    private var settingsContent: (@Composable () -> Unit)? = null
+
+    private val _settingsHosting = mutableStateOf(false)
+    val settingsHostingState: State<Boolean>
+        get() = _settingsHosting
+
     private val handler = Handler(Looper.getMainLooper())
 
     /**
@@ -200,6 +213,33 @@ object CompanionController {
         _companionHidden.value = hidden
         if (!hidden) pendingBackRestore = false // a non-back re-show voids any stale claim
         setBackInterception(hidden)
+        syncSettingsHosting()
+    }
+
+    /**
+     * PluviaMain (settings route): publish the shared settings composable — non-null
+     * while the route is active, null when it is popped. Recomputes hosting; while
+     * hosting, the main display shows a placeholder and the companion renders the
+     * page (see [currentSettingsContent]).
+     */
+    fun publishSettingsContent(content: (@Composable () -> Unit)?) {
+        settingsContent = content
+        syncSettingsHosting()
+    }
+
+    /** CompanionScreen: the current shared settings composable, if any. */
+    fun currentSettingsContent(): (@Composable () -> Unit)? = settingsContent
+
+    /**
+     * The companion hosts the settings page only while a live companion surface
+     * exists (presentation shown) in the home context with the panel visible (the
+     * bottom screen is reachable). Otherwise PluviaMain renders settings on the main
+     * display as usual. Recomputed from every choke point that moves one of those
+     * inputs.
+     */
+    private fun syncSettingsHosting() {
+        _settingsHosting.value =
+            settingsContent != null && active && !inSession && !_companionHidden.value && presentation != null
     }
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -247,6 +287,7 @@ object CompanionController {
      */
     fun sessionStarted(context: Context, gameName: String) {
         _inSession.value = true
+        syncSettingsHosting()
         setCompanionHidden(false)
         val current = presentation
         if (active && current != null && current.isShowing) {
@@ -271,6 +312,7 @@ object CompanionController {
     fun sessionEnded() {
         if (!inSession) return
         _inSession.value = false
+        syncSettingsHosting()
         val current = presentation
         if (!active || current == null || !current.isShowing) {
             stop("sessionEnded")
@@ -345,6 +387,7 @@ object CompanionController {
         displayManager = dm
         runCatching { dm.registerDisplayListener(displayListener, handler) }
         updatePresentation()
+        syncSettingsHosting()
     }
 
     private fun stop(reason: String) {
@@ -380,6 +423,7 @@ object CompanionController {
                 it.title = surfaceTitle
                 it.show()
                 presentation = it
+                syncSettingsHosting()
             }
             _menuHosting.value = menuFlow
             Timber.i("$TAG: shown on display ${target.displayId}")
@@ -400,6 +444,7 @@ object CompanionController {
         _menuHosting.value = false
         _menuDismiss.value = null
         _menuVisible.value = false
+        syncSettingsHosting()
     }
 
     /**

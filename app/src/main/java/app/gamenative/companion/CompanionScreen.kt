@@ -129,10 +129,15 @@ private enum class CompanionPanel { System, Touchpad, Data }
 @Composable
 fun CompanionRoot(sessionTitle: String = "Session") {
     val menuHosting by CompanionController.menuHostingState
-    if (menuHosting) {
-        MenuFlowContent()
-    } else {
-        PanelFlowContent(sessionTitle)
+    val settingsHosting by CompanionController.settingsHostingState
+    when {
+        menuHosting -> MenuFlowContent()
+        // The settings page (including its tab submenus) renders here, on the bottom
+        // display, instead of on the main one — the composable is shared with
+        // PluviaMain's settings route (CompanionController.publishSettingsContent).
+        settingsHosting -> CompanionController.currentSettingsContent()?.invoke()
+            ?: PanelFlowContent(sessionTitle)
+        else -> PanelFlowContent(sessionTitle)
     }
 }
 

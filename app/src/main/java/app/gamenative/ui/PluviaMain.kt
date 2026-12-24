@@ -1,5 +1,6 @@
 package app.gamenative.ui
 
+import app.gamenative.companion.CompanionController
 import app.gamenative.service.store.StoreLaunchPrep
 import app.gamenative.service.store.StoreGames
 import android.content.Context
@@ -25,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -2505,13 +2507,43 @@ fun PluviaMain(
 
                 /** Settings **/
                 composable(route = PluviaScreen.Settings.route) {
-                    SettingsScreen(
-                        appTheme = state.appTheme,
-                        paletteStyle = state.paletteStyle,
-                        onAppTheme = viewModel::setTheme,
-                        onPaletteStyle = viewModel::setPalette,
-                        onBack = { navController.navigateUp() },
-                    )
+                    // beaker companion (home context): the settings page (including its
+                    // tab submenus) is rendered on the companion (bottom) display
+                    // instead of on the main display. The composable is shared with the
+                    // companion surface via CompanionController; while it is hosted the
+                    // main display shows a placeholder below. Back navigation is
+                    // unchanged: the on-screen arrow and physical BACK both pop this
+                    // route, which returns the companion to its panel bar.
+                    val companionSettingsHost by CompanionController.settingsHostingState
+                    val settingsContent: @Composable () -> Unit = {
+                        SettingsScreen(
+                            appTheme = state.appTheme,
+                            paletteStyle = state.paletteStyle,
+                            onAppTheme = viewModel::setTheme,
+                            onPaletteStyle = viewModel::setPalette,
+                            onBack = { navController.navigateUp() },
+                        )
+                    }
+                    SideEffect {
+                        CompanionController.publishSettingsContent(settingsContent)
+                    }
+                    DisposableEffect(Unit) {
+                        onDispose { CompanionController.publishSettingsContent(null) }
+                    }
+                    if (companionSettingsHost) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = context.getString(R.string.companion_settings_on_bottom),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        settingsContent()
+                    }
                 }
 
                 composable(route = PluviaScreen.Support.route) {
