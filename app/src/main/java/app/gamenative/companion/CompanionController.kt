@@ -140,13 +140,26 @@ object CompanionController {
     private val handler = Handler(Looper.getMainLooper())
 
     /**
-     * Predictive-back path (beaker targets SDK 36: BACK is delivered via
-     * [OnBackInvokedCallback], NOT [android.app.Activity.dispatchKeyEvent], so the key
-     * path alone cannot intercept it). Registered while the home panel is hidden so
-     * BACK restores the panel instead of finishing the activity; unregistered in every
-     * other state so normal back handling is untouched.
+     * Predictive-back path. Registered while the home panel is hidden so BACK restores
+     * the panel instead of finishing the activity; unregistered in every other state so
+     * normal back handling is untouched.
+     *
+     * [PRIORITY_OVERLAY] (max): on the Duo's ROM (Android 16) the system-side record of
+     * the window's top callback can be stale (it still pointed at the lower-priority
+     * androidx bridge), so a default-priority callback loses the selection even though
+     * it is the app-side top. Overlay priority makes the selection win regardless of
+     * the tie-break, and only matters while the panel is hidden (the callback only
+     * exists in that state).
      */
     private var backCallback: OnBackInvokedCallback? = null
+
+    /**
+     * A physical BACK just restored the hidden home panel via the key path. Consumed by
+     * the home screen's [androidx.activity.compose.BackHandler] so the ROM's parallel
+     * back navigation (which can still reach the androidx bridge) does not also run the
+     * home exit flow for the very same key press.
+     */
+    private var pendingBackRestore = false
 
     /** MainActivity — source of the [OnBackInvokedDispatcher]. */
     private var activity: Activity? = null
@@ -161,14 +174,21 @@ object CompanionController {
         if (enabled && backCallback == null && dispatcher != null) {
             val callback = object : OnBackInvokedCallback {
                 override fun onBackInvoked() {
+                    Log.e(TAG, "backCallback onBackInvoked: restoring panel")
                     setCompanionHidden(false)
+                    pendingBackRestore = true // claim AFTER the re-show (it clears stale claims)
                 }
             }
             backCallback = callback
-            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
-        } else if (!enabled) {
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+            Log.e(TAG, "backCallback REGISTERED (hidden panel, intercepting BACK)")
+        } else if (enabled) {
+            Log.e(TAG, "backCallback NOT REGISTERED: backCallbackAlready=${backCallback != null} dispatcher=$dispatcher")
+        } else {
+            val had = backCallback != null
             backCallback?.let { dispatcher?.unregisterOnBackInvokedCallback(it) }
             backCallback = null
+            Log.e(TAG, "backCallback unregistered (hadCallback=$had dispatcher=$dispatcher)")
         }
     }
 
@@ -178,6 +198,7 @@ object CompanionController {
      */
     private fun setCompanionHidden(hidden: Boolean) {
         _companionHidden.value = hidden
+        if (!hidden) pendingBackRestore = false // a non-back re-show voids any stale claim
         setBackInterception(hidden)
     }
 
@@ -278,6 +299,7 @@ object CompanionController {
     fun hideCompanion() {
         if (inSession) return
         setCompanionHidden(true)
+        Log.e(TAG, "hideCompanion: panel hidden, activity=$activity")
     }
 
     /**
@@ -286,9 +308,30 @@ object CompanionController {
      * app goes to the background).
      */
     fun handleBackKey(): Boolean {
-        if (inSession || !_companionHidden.value) return false
+        Log.e(TAG, "handleBackKey(keyevent path): inSession=$inSession hidden=${_companionHidden.value}")
+        if (inSession || !_companionHidden.value) {
+            // A fresh BACK press that is not the companion restore: drop any stale claim
+            // so it cannot swallow a later, legitimate exit.
+            pendingBackRestore = false
+            return false
+        }
+        // Claim the press AFTER the re-show (it clears stale claims): the ROM's parallel
+        // back navigation may still invoke the androidx bridge for this key — the home
+        // BackHandler consumes this flag instead of running the exit flow.
         setCompanionHidden(false)
+        pendingBackRestore = true
         return true
+    }
+
+    /**
+     * Home screen BackHandler: true if the physical BACK press was already handled by
+     * [handleBackKey] or [backCallback] (hidden panel restored) and the exit flow must
+     * not run for it.
+     */
+    fun consumeBackRestore(): Boolean {
+        val had = pendingBackRestore
+        pendingBackRestore = false
+        return had
     }
 
     private fun start(context: Context) {

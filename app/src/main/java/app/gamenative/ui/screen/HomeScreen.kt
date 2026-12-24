@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gamenative.companion.CompanionController
 import app.gamenative.ui.component.LocalBarBlur
 import app.gamenative.ui.component.barBlurSource
 import app.gamenative.ui.component.rememberBarBlurState
@@ -43,6 +44,14 @@ fun HomeScreen(
 
     // Pressing back while logged in, confirm we want to close the app.
     BackHandler {
+        // The Duo ROM runs a parallel back navigation that can reach this handler via
+        // the androidx bridge even when the physical key was already consumed by
+        // CompanionController.handleBackKey (hidden companion panel restored). Skip the
+        // flow for that press so the same BACK does not also exit the app.
+        if (CompanionController.consumeBackRestore()) {
+            android.util.Log.e("Companion", "home BackHandler: press already consumed (companion restore)")
+            return@BackHandler
+        }
         if (homeState.currentDestination != HomeDestination.Library) {
             viewModel.onDestination(HomeDestination.Library)
         } else {
