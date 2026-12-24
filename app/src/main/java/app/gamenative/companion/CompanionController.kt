@@ -1,11 +1,15 @@
 package app.gamenative.companion
 
+import android.app.Activity
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Display
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -27,7 +31,11 @@ import timber.log.Timber
  * launch/exit transition.
  *
  * Home context: the title is "GAMENATIVE" and the panel bar (System / Touchpad / Data) is
- * shown directly — the menu-flow dark surface only makes sense during a session.
+ * shown directly — the menu-flow dark surface only makes sense during a session. The
+ * home panel has an on-screen X (top-left, same look as the in-game menu close):
+ * [hideCompanion] keeps the presentation up but hides the panel (the surface stays dark
+ * and empty) and [handleBackKey] restores it from the physical BACK key, mirroring the
+ * in-game menu contract (X closes, BACK resumes/restores).
  *
  * All entry points are idempotent (a second Presentation can never exist) and main-thread
  * only: [appForegrounded]/[appBackgrounded] from the activity lifecycle, [sessionStarted]/
@@ -45,8 +53,21 @@ object CompanionController {
     private var active = false
 
     /** A game session owns the surface context (title + menu/panel flow). */
-    @Volatile
-    private var inSession = false
+    private val _inSession = mutableStateOf(false)
+    val inSessionState: State<Boolean>
+        get() = _inSession
+
+    private val inSession: Boolean
+        get() = _inSession.value
+
+    /**
+     * The home panel is hidden via its on-screen X: the presentation window stays up but
+     * draws a dark, empty surface until the physical BACK key ([handleBackKey]) or the
+     * next context change restores it. Home context only.
+     */
+    private val _companionHidden = mutableStateOf(false)
+    val companionHiddenState: State<Boolean>
+        get() = _companionHidden
 
     /** Mirrors MainActivity's foreground tracking; the companion follows it. */
     @Volatile
@@ -116,7 +137,110 @@ object CompanionController {
     val menuHostingState: State<Boolean>
         get() = _menuHosting
 
+    /**
+     * Settings hosting (home context): while the settings route is on the nav stack,
+     * PluviaMain publishes the shared settings composable here (see
+     * [publishSettingsContent]). The companion (bottom) display renders it instead of
+     * the main display; [settingsHostingState] says when that applies.
+     */
+    @Volatile
+    private var settingsContent: (@Composable () -> Unit)? = null
+
+    private val _settingsHosting = mutableStateOf(false)
+    val settingsHostingState: State<Boolean>
+        get() = _settingsHosting
+
     private val handler = Handler(Looper.getMainLooper())
+
+    /**
+     * Predictive-back path. Registered while the home panel is hidden so BACK restores
+     * the panel instead of finishing the activity; unregistered in every other state so
+     * normal back handling is untouched.
+     *
+     * [PRIORITY_OVERLAY] (max): on the Duo's ROM (Android 16) the system-side record of
+     * the window's top callback can be stale (it still pointed at the lower-priority
+     * androidx bridge), so a default-priority callback loses the selection even though
+     * it is the app-side top. Overlay priority makes the selection win regardless of
+     * the tie-break, and only matters while the panel is hidden (the callback only
+     * exists in that state).
+     */
+    private var backCallback: OnBackInvokedCallback? = null
+
+    /**
+     * A physical BACK just restored the hidden home panel via the key path. Consumed by
+     * the home screen's [androidx.activity.compose.BackHandler] so the ROM's parallel
+     * back navigation (which can still reach the androidx bridge) does not also run the
+     * home exit flow for the very same key press.
+     */
+    private var pendingBackRestore = false
+
+    /** MainActivity — source of the [OnBackInvokedDispatcher]. */
+    private var activity: Activity? = null
+
+    private fun setBackInterception(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { setBackInterception(enabled) }
+            return
+        }
+        val dispatcher = activity?.getOnBackInvokedDispatcher()
+        if (enabled && backCallback == null && dispatcher != null) {
+            val callback = object : OnBackInvokedCallback {
+                override fun onBackInvoked() {
+                    Log.e(TAG, "backCallback onBackInvoked: restoring panel")
+                    setCompanionHidden(false)
+                    pendingBackRestore = true // claim AFTER the re-show (it clears stale claims)
+                }
+            }
+            backCallback = callback
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+            Log.e(TAG, "backCallback REGISTERED (hidden panel, intercepting BACK)")
+        } else if (enabled) {
+            Log.e(TAG, "backCallback NOT REGISTERED: backCallbackAlready=${backCallback != null} dispatcher=$dispatcher")
+        } else {
+            val had = backCallback != null
+            backCallback?.let { dispatcher?.unregisterOnBackInvokedCallback(it) }
+            backCallback = null
+            Log.e(TAG, "backCallback unregistered (hadCallback=$had dispatcher=$dispatcher)")
+        }
+    }
+
+    /**
+     * Single choke point for the hidden flag: also keeps the predictive-back
+     * interception registered exactly while the panel is hidden.
+     */
+    private fun setCompanionHidden(hidden: Boolean) {
+        _companionHidden.value = hidden
+        if (!hidden) pendingBackRestore = false // a non-back re-show voids any stale claim
+        setBackInterception(hidden)
+        syncSettingsHosting()
+    }
+
+    /**
+     * PluviaMain (settings route): publish the shared settings composable — non-null
+     * while the route is active, null when it is popped. Recomputes hosting; while
+     * hosting, the main display shows a placeholder and the companion renders the
+     * page (see [currentSettingsContent]).
+     */
+    fun publishSettingsContent(content: (@Composable () -> Unit)?) {
+        settingsContent = content
+        syncSettingsHosting()
+    }
+
+    /** CompanionScreen: the current shared settings composable, if any. */
+    fun currentSettingsContent(): (@Composable () -> Unit)? = settingsContent
+
+    /**
+     * The companion hosts the settings page only while a live companion surface
+     * exists (presentation shown) in the home context with the panel visible (the
+     * bottom screen is reachable). Otherwise PluviaMain renders settings on the main
+     * display as usual. Recomputed from every choke point that moves one of those
+     * inputs.
+     */
+    private fun syncSettingsHosting() {
+        _settingsHosting.value =
+            settingsContent != null && active && !inSession && !_companionHidden.value && presentation != null
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = updatePresentation()
@@ -136,8 +260,10 @@ object CompanionController {
      */
     fun appForegrounded(context: Context) {
         appInForeground = true
+        if (context is Activity) activity = context
         if (inSession) return
         if (active) return
+        setCompanionHidden(false)
         surfaceTitle = HOME_TITLE
         menuFlow = false
         start(context)
@@ -149,6 +275,7 @@ object CompanionController {
      */
     fun appBackgrounded() {
         appInForeground = false
+        activity = null
         if (inSession) return
         stop("appBackgrounded")
     }
@@ -159,7 +286,9 @@ object CompanionController {
      * is kept, no teardown, so the transition is seamless.
      */
     fun sessionStarted(context: Context, gameName: String) {
-        inSession = true
+        _inSession.value = true
+        syncSettingsHosting()
+        setCompanionHidden(false)
         val current = presentation
         if (active && current != null && current.isShowing) {
             // Seamless transition: swap context on the live window.
@@ -182,7 +311,8 @@ object CompanionController {
      */
     fun sessionEnded() {
         if (!inSession) return
-        inSession = false
+        _inSession.value = false
+        syncSettingsHosting()
         val current = presentation
         if (!active || current == null || !current.isShowing) {
             stop("sessionEnded")
@@ -190,6 +320,7 @@ object CompanionController {
         }
         if (appInForeground) {
             // Home context: keep the window, swap the surface.
+            setCompanionHidden(false)
             surfaceTitle = HOME_TITLE
             current.title = HOME_TITLE
             menuFlow = false
@@ -200,6 +331,49 @@ object CompanionController {
         } else {
             stop("sessionEnded")
         }
+    }
+
+    /**
+     * Home panel flow: the on-screen X. Keeps the presentation window up but hides the
+     * panel — the bottom screen stays dark and empty. [handleBackKey] (physical BACK) or
+     * the next context change restores it. No-op while a session owns the context.
+     */
+    fun hideCompanion() {
+        if (inSession) return
+        setCompanionHidden(true)
+        Log.e(TAG, "hideCompanion: panel hidden, activity=$activity")
+    }
+
+    /**
+     * MainActivity's BACK key: restore a hidden home panel and report the key consumed.
+     * Returns false outside that exact case, leaving normal back handling untouched (the
+     * app goes to the background).
+     */
+    fun handleBackKey(): Boolean {
+        Log.e(TAG, "handleBackKey(keyevent path): inSession=$inSession hidden=${_companionHidden.value}")
+        if (inSession || !_companionHidden.value) {
+            // A fresh BACK press that is not the companion restore: drop any stale claim
+            // so it cannot swallow a later, legitimate exit.
+            pendingBackRestore = false
+            return false
+        }
+        // Claim the press AFTER the re-show (it clears stale claims): the ROM's parallel
+        // back navigation may still invoke the androidx bridge for this key — the home
+        // BackHandler consumes this flag instead of running the exit flow.
+        setCompanionHidden(false)
+        pendingBackRestore = true
+        return true
+    }
+
+    /**
+     * Home screen BackHandler: true if the physical BACK press was already handled by
+     * [handleBackKey] or [backCallback] (hidden panel restored) and the exit flow must
+     * not run for it.
+     */
+    fun consumeBackRestore(): Boolean {
+        val had = pendingBackRestore
+        pendingBackRestore = false
+        return had
     }
 
     private fun start(context: Context) {
@@ -213,11 +387,13 @@ object CompanionController {
         displayManager = dm
         runCatching { dm.registerDisplayListener(displayListener, handler) }
         updatePresentation()
+        syncSettingsHosting()
     }
 
     private fun stop(reason: String) {
         if (!active) return
         active = false
+        setBackInterception(false)
         appContext = null
         _menuContent.value = null
         _menuDismiss.value = null
@@ -247,6 +423,7 @@ object CompanionController {
                 it.title = surfaceTitle
                 it.show()
                 presentation = it
+                syncSettingsHosting()
             }
             _menuHosting.value = menuFlow
             Timber.i("$TAG: shown on display ${target.displayId}")
@@ -267,6 +444,7 @@ object CompanionController {
         _menuHosting.value = false
         _menuDismiss.value = null
         _menuVisible.value = false
+        syncSettingsHosting()
     }
 
     /**

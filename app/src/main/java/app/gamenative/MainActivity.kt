@@ -746,6 +746,16 @@ class MainActivity : ComponentActivity() {
         // Log.d("MainActivity$index", "dispatchKeyEvent(${event.keyCode}):\n$event")
         LastInput.onKey(event)
 
+        // Companion (docs/duo-companion-plan.md): in the home context, the physical BACK
+        // key restores a hidden home panel (its on-screen X closed it) and consumes the
+        // key, so the app does not go to the background. No-op in every other state.
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode == KeyEvent.KEYCODE_BACK &&
+            app.gamenative.companion.CompanionController.handleBackKey()
+        ) {
+            return true
+        }
+
         var eventDispatched = PluviaApp.events.emit(AndroidEvent.KeyEvent(event)) { keyEvent ->
             keyEvent.any { it }
         } == true

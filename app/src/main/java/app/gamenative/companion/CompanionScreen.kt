@@ -129,10 +129,15 @@ private enum class CompanionPanel { System, Touchpad, Data }
 @Composable
 fun CompanionRoot(sessionTitle: String = "Session") {
     val menuHosting by CompanionController.menuHostingState
-    if (menuHosting) {
-        MenuFlowContent()
-    } else {
-        PanelFlowContent(sessionTitle)
+    val settingsHosting by CompanionController.settingsHostingState
+    when {
+        menuHosting -> MenuFlowContent()
+        // The settings page (including its tab submenus) renders here, on the bottom
+        // display, instead of on the main one — the composable is shared with
+        // PluviaMain's settings route (CompanionController.publishSettingsContent).
+        settingsHosting -> CompanionController.currentSettingsContent()?.invoke()
+            ?: PanelFlowContent(sessionTitle)
+        else -> PanelFlowContent(sessionTitle)
     }
 }
 
@@ -161,21 +166,32 @@ private fun MenuFlowContent() {
 
             // Close (X): top-LEFT of the bottom-screen flow (DroidDeck-style). Closes the flow:
             // the surface goes dark and the game stays in the foreground, still running.
-            IconButton(
-                onClick = { menuDismiss?.invoke() },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp)
-                    .size(44.dp)
-                    .background(Color(0x88000000), RoundedCornerShape(50)),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.close),
-                    tint = CompanionColorScheme.onBackground,
-                )
-            }
+            CompanionCloseButton(
+                modifier = Modifier.align(Alignment.TopStart),
+                onClose = { menuDismiss?.invoke() },
+            )
         }
+    }
+}
+
+/**
+ * DroidDeck-style on-screen close (top-left, round, subtle) — shared by the in-game
+ * menu flow and the home panel flow so both look identical.
+ */
+@Composable
+private fun CompanionCloseButton(modifier: Modifier = Modifier, onClose: () -> Unit) {
+    IconButton(
+        onClick = onClose,
+        modifier = modifier
+            .padding(12.dp)
+            .size(44.dp)
+            .background(Color(0x88000000), RoundedCornerShape(50)),
+    ) {
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = stringResource(R.string.close),
+            tint = CompanionColorScheme.onBackground,
+        )
     }
 }
 
@@ -183,9 +199,21 @@ private fun MenuFlowContent() {
  * T1/T2/T3 panel flow: the panel bar (System · Touchpad · Data) with the
  * active panel below. System (T2) and Touchpad (T3) are live; Data (T4)
  * renders as a placeholder until its task lands.
+ *
+ * Home context only: a top-left on-screen X (same look as the in-game menu
+ * close) hides the panel — the presentation window stays up but draws the
+ * dark empty surface ([CompanionController.hideCompanion]); the physical BACK
+ * key restores it ([CompanionController.handleBackKey]). During a session the
+ * surface is always shown, so no close control is drawn.
  */
 @Composable
 private fun PanelFlowContent(sessionTitle: String) {
+    val hidden by CompanionController.companionHiddenState
+    val inSession by CompanionController.inSessionState
+    val homeContext = !inSession
+    // Hidden via the on-screen X: the window stays up but draws the dark empty surface;
+    // the physical BACK key (CompanionController.handleBackKey) restores the panel.
+    if (hidden) return
     val panel = remember { mutableStateOf(CompanionPanel.System) }
     val clock = remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -195,66 +223,79 @@ private fun PanelFlowContent(sessionTitle: String) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "GAMENATIVE",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 3.sp,
-                color = CompanionColorScheme.primary,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            CompanionPanel.entries.forEach { p ->
-                if (p != CompanionPanel.entries.first()) {
-                    Spacer(modifier = Modifier.width(10.dp))
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (homeContext) 68.dp else 20.dp,
+                        end = 20.dp,
+                        top = 14.dp,
+                        bottom = 10.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "GAMENATIVE",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp,
+                    color = CompanionColorScheme.primary,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                CompanionPanel.entries.forEach { p ->
+                    if (p != CompanionPanel.entries.first()) {
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    val live = p != CompanionPanel.Data
+                    PanelTab(
+                        label = p.name,
+                        selected = panel.value == p,
+                        enabled = live,
+                        onClick = { if (live) panel.value = p },
+                    )
                 }
-                val live = p != CompanionPanel.Data
-                PanelTab(
-                    label = p.name,
-                    selected = panel.value == p,
-                    enabled = live,
-                    onClick = { if (live) panel.value = p },
+            }
+            Divider()
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (panel.value) {
+                    CompanionPanel.System -> SystemPanel()
+                    CompanionPanel.Touchpad -> TouchpadPanel()
+                    else -> PlaceholderPanel(label = panel.value.name)
+                }
+            }
+
+            Divider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = sessionTitle,
+                    fontSize = 13.sp,
+                    color = CompanionColorScheme.onBackground.copy(alpha = 0.6f),
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = clock.value,
+                    fontSize = 13.sp,
+                    color = CompanionColorScheme.onBackground.copy(alpha = 0.6f),
                 )
             }
         }
-        Divider()
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center,
-        ) {
-            when (panel.value) {
-                CompanionPanel.System -> SystemPanel()
-                CompanionPanel.Touchpad -> TouchpadPanel()
-                else -> PlaceholderPanel(label = panel.value.name)
-            }
-        }
-
-        Divider()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = sessionTitle,
-                fontSize = 13.sp,
-                color = CompanionColorScheme.onBackground.copy(alpha = 0.6f),
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = clock.value,
-                fontSize = 13.sp,
-                color = CompanionColorScheme.onBackground.copy(alpha = 0.6f),
+        if (homeContext) {
+            CompanionCloseButton(
+                modifier = Modifier.align(Alignment.TopStart),
+                onClose = { CompanionController.hideCompanion() },
             )
         }
     }
