@@ -1846,6 +1846,7 @@
     <!-- Generic/Reusable strings -->
     <string name="continue_action">Continue</string>
     <string name="settings_text">Settings</string>
+    <string name="companion_settings_on_bottom">Settings is shown on the companion screen</string>
     <string name="settings_interface_settingslistdropdownsearchable_searchlabel">Search</string>
 
     <!-- Connecting to Servers Screen -->
